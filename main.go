@@ -20,7 +20,7 @@ import (
 
 var downloadHTTPClient = &http.Client{Timeout: 20 * time.Second}
 
-const startMessageMD = `发送 *Twitter*, *Pixiv* 或 *Bilibili动态* 链接，机器人将自动解析并发送图片\.
+const startMessageMD = `发送 *Twitter*, *Pixiv*, *Bilibili动态*, *Kemono* 或 *E\-Hentai / ExHentai / nHentai* 链接, 机器人将自动解析\.
 
 *Pixiv 解析指令*
 
@@ -45,6 +45,12 @@ const startMessageMD = `发送 *Twitter*, *Pixiv* 或 *Bilibili动态* 链接，
 • ` + "`\\-O`" + `：发送原图文件, 并附带作品信息
 
 混合使用示例：` + "`https://www.pixiv.net/artworks/ID \\+3 \\-des`" + `
+
+*画廊解析 \(E\-Hentai / ExHentai / nHentai \-> Telegraph\)*
+直接发送画廊链接即可通过后端抓取图片并生成 Telegraph 阅读页，支持附加参数：
+• ` + "`\\+1\\-20`" + `：仅抓取指定页码
+• ` + "`\\-tag`" + `：不在 Telegraph 中显示标签
+• ` + "`\\-r`" + `：重新抓取并二次编辑已生成的 Telegraph 页面
 
 *搜图指令*
 • ` + "`/s`" + `：回复包含图片的这条消息，或在发送图片时在标题中带上 /s, 进行 SauceNAO 搜图\.
@@ -402,6 +408,8 @@ func main() {
 		os.Setenv("HTTPS_PROXY", proxy)
 	}
 	startKemonoUpdater()
+	initTelegraph()
+	initGalleryBackend()
 
 	pref := tele.Settings{
 		Token:  os.Getenv("BOT_TOKEN"),
@@ -429,6 +437,10 @@ func main() {
 
 	// 命令: /lookup
 	bot.Handle("/lookup", handleLookupCommand)
+
+	// 命令: /tgedit 和 /tgauth 
+	bot.Handle("/tgedit", handleTelegraphEditCommand)
+	bot.Handle("/tgauth", handleTelegraphAuthCommand)
 
 	// 处理文本和图文消息
 	bot.Handle(tele.OnText, handleMessage)
@@ -507,6 +519,11 @@ func main() {
 				HandleKemonoCallback(c, service, id)
 			}
 		}
+
+		if strings.HasPrefix(data, "gh:r:") {
+			recordKey := strings.TrimPrefix(data, "gh:r:")
+			return HandleGalleryRefreshCallback(c, recordKey)
+		}
 		return c.Respond()
 	})
 
@@ -517,8 +534,8 @@ func main() {
 // 路由分发器
 func handleMessage(c tele.Context) error {
 	text := strings.TrimSpace(c.Text())
-	// 如果是空消息或者是搜图指令，直接跳过
-	if text == "" || strings.HasPrefix(text, "/s") {
+	// 如果是空消息或者是搜图/Telegraph管理指令，直接跳过
+	if text == "" || strings.HasPrefix(text, "/s") || strings.HasPrefix(text, "/tgedit") || strings.HasPrefix(text, "/tgauth") {
 		return nil
 	}
 
@@ -638,6 +655,11 @@ func handleMessage(c tele.Context) error {
 			parseMode = "file_only"
 		}
 		return sendMedia(c, images, caption, parseMode, workID)
+	}
+
+	// E-Hentai / ExHentai / nHentai -> Telegraph
+	if MatchGalleryURL(text) {
+		return handleGalleryMessage(c, text)
 	}
 
 	return nil
